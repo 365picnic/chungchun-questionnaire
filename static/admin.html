@@ -682,6 +682,12 @@ function setHerbalType(type) {
     document.getElementById('hm-type-child').classList.toggle('active', type === 'child');
 }
 
+function calcHerbalDays() {
+    const times = parseInt(document.getElementById('hm-times').value) || 1;
+    const packs = parseInt(document.getElementById('hm-packs').value) || 0;
+    if (packs > 0) document.getElementById('hm-days').value = Math.ceil(packs / times);
+}
+
 function generateHerbalGuide() {
     const name = document.getElementById('hm-name').value;
     const dateVal = document.getElementById('hm-date').value;
@@ -919,12 +925,12 @@ ${notesHTML}
         </div>
         <div class="modal-row">
             <label>하루 복용 횟수</label>
-            <input type="number" id="hm-times" value="3" min="1" max="5" style="width:70px;flex:none;">
+            <input type="number" id="hm-times" value="3" min="1" max="5" style="width:70px;flex:none;" oninput="calcHerbalDays()">
             <span class="unit">번</span>
         </div>
         <div class="modal-row">
             <label>총 팩수</label>
-            <input type="number" id="hm-packs" value="45" min="1" style="width:80px;flex:none;">
+            <input type="number" id="hm-packs" value="45" min="1" style="width:80px;flex:none;" oninput="calcHerbalDays()">
             <span class="unit">팩</span>
         </div>
         <div class="modal-row">

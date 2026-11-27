@@ -2902,6 +2902,12 @@ function printPreview() {
   setTimeout(function() { document.title = origTitle; }, 2000);
 }
 
+function calcHerbalDays() {
+  var times = parseInt(document.getElementById('hm-times').value) || 1;
+  var packs = parseInt(document.getElementById('hm-packs').value) || 0;
+  if (packs > 0) document.getElementById('hm-days').value = Math.ceil(packs / times);
+}
+
 function generateHerbalGuide() {
   var name = document.getElementById('hm-name').value;
   var dateVal = document.getElementById('hm-date').value;
@@ -3033,8 +3039,8 @@ function buildHerbalHTML(type, name, dateStr, times, packs, days, notes, dateVal
     <label>환자 이름<input id="hm-name" type="text" placeholder="이름"></label>
     <label>처방일<input id="hm-date" type="date"></label>
     <div class="row2">
-      <label>하루 복용<input id="hm-times" type="number" value="3" min="1" max="5"> 번</label>
-      <label>총 팩수<input id="hm-packs" type="number" value="45" min="1"> 팩</label>
+      <label>하루 복용<input id="hm-times" type="number" value="3" min="1" max="5" oninput="calcHerbalDays()"> 번</label>
+      <label>총 팩수<input id="hm-packs" type="number" value="45" min="1" oninput="calcHerbalDays()"> 팩</label>
       <label>복용 기간<input id="hm-days" type="number" value="15" min="1"> 일분</label>
     </div>
     <label>원장 메모 (선택)<textarea id="hm-notes" placeholder="빨간 글씨로 표시됩니다"></textarea></label>
