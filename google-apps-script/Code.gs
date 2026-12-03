@@ -196,28 +196,12 @@ function callGeminiJson_(apiKey, systemPrompt, userText) {
       thinkingConfig: { thinkingLevel: 'low' }
     }
   };
-  var model = 'gemini-3.6-flash';
-  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
-
-  var res, code, bodyText;
-  for (var attempt = 1; attempt <= 3; attempt++) {
-    try {
-      res = UrlFetchApp.fetch(url, {
-        method: 'post',
-        contentType: 'application/json',
-        payload: JSON.stringify(payload),
-        muteHttpExceptions: true
-      });
-    } catch (err) {
-      return { error: 'Gemini API 호출 실패: ' + err.message };
-    }
-    code = res.getResponseCode();
-    bodyText = res.getContentText();
-    if (code !== 503 && code !== 429) break;
-    if (attempt < 3) Utilities.sleep(1500 * attempt);
-  }
+  var fetched = fetchGeminiWithFallback_(apiKey, payload);
+  if (fetched.error) return { error: fetched.error };
+  var code = fetched.code;
+  var bodyText = fetched.bodyText;
   if (code !== 200) {
-    return { error: 'Gemini API 오류(' + code + ')' };
+    return { error: 'Gemini API 오류(' + code + ')' + busyNote_(code) };
   }
 
   var text = '';
@@ -231,6 +215,53 @@ function callGeminiJson_(apiKey, systemPrompt, userText) {
   } catch (e) {
     return { error: 'AI 응답을 해석하지 못했습니다.' };
   }
+}
+
+// Gemini 모델이 혼잡(503)하거나 요청 과다(429)일 때 쓸 모델 순서.
+// 첫 번째 모델로 몇 번 재시도해도 안 되면, 다음 모델로 넘어가서 다시 시도합니다.
+// (모델 이름 근거: https://ai.google.dev/gemini-api/docs/models)
+var GEMINI_MODELS_ = ['gemini-3.6-flash', 'gemini-3.8-flash', 'gemini-3.5-flash-lite'];
+
+// Gemini에 요청을 보내고, 혼잡하면 대기 후 재시도 → 그래도 안 되면 다른 모델로 넘어갑니다.
+// 결과: {code, bodyText, model} 또는 네트워크 오류 시 {error}
+function fetchGeminiWithFallback_(apiKey, payload) {
+  var code, bodyText, usedModel;
+  for (var m = 0; m < GEMINI_MODELS_.length; m++) {
+    usedModel = GEMINI_MODELS_[m];
+    var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + usedModel + ':generateContent?key=' + encodeURIComponent(apiKey);
+    var attempts = (m === 0) ? 3 : 2;
+    for (var attempt = 1; attempt <= attempts; attempt++) {
+      var res;
+      try {
+        res = UrlFetchApp.fetch(url, {
+          method: 'post',
+          contentType: 'application/json',
+          payload: JSON.stringify(payload),
+          muteHttpExceptions: true
+        });
+      } catch (err) {
+        return { error: 'Gemini API 호출 실패: ' + err.message };
+      }
+      code = res.getResponseCode();
+      bodyText = res.getContentText();
+      if (code === 200) return { code: code, bodyText: bodyText, model: usedModel };
+      if (code !== 503 && code !== 429 && code !== 500) {
+        // 첫 모델의 400/403 같은 오류(키 문제 등)는 그대로 알려줍니다.
+        // 대체 모델에서 난 오류(모델 없음 등)는 무시하고 다음 모델로 넘어갑니다.
+        if (m === 0) return { code: code, bodyText: bodyText, model: usedModel };
+        code = 503;
+        break;
+      }
+      if (attempt < attempts) Utilities.sleep(2000 * attempt); // 2초, 4초 대기
+    }
+  }
+  return { code: code, bodyText: bodyText, model: usedModel };
+}
+
+function busyNote_(code) {
+  return (code === 503 || code === 429 || code === 500)
+    ? ' — Google AI 서버가 혼잡합니다. 여러 모델로 재시도했지만 실패했어요. 1~2분 뒤 다시 눌러주세요.'
+    : '';
 }
 
 // 다이어트문진응답 시트에 N열(AI 분석 결과) 헤더가 없으면 추가합니다.
@@ -367,37 +398,15 @@ function handleAiRecommend_(data) {
     }
   };
 
-  var model = 'gemini-3.6-flash';
-  var url = 'https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(apiKey);
-
-  // Gemini 쪽이 일시적으로 혼잡할 때(503 UNAVAILABLE) 바로 실패시키지 않고,
-  // 잠깐 대기 후 최대 3회까지 재시도합니다. 429(요청 과다)도 같은 방식으로 재시도합니다.
-  var res, code, bodyText;
-  var maxAttempts = 3;
-  for (var attempt = 1; attempt <= maxAttempts; attempt++) {
-    try {
-      res = UrlFetchApp.fetch(url, {
-        method: 'post',
-        contentType: 'application/json',
-        payload: JSON.stringify(payload),
-        muteHttpExceptions: true
-      });
-    } catch (err) {
-      return jsonOutput_({ status: 'error', message: 'Gemini API 호출 실패: ' + err.message });
-    }
-
-    code = res.getResponseCode();
-    bodyText = res.getContentText();
-
-    if (code !== 503 && code !== 429) break;
-    if (attempt < maxAttempts) {
-      Utilities.sleep(1500 * attempt); // 1.5초, 3초로 점점 늘려가며 대기
-    }
+  var fetched = fetchGeminiWithFallback_(apiKey, payload);
+  if (fetched.error) {
+    return jsonOutput_({ status: 'error', message: fetched.error });
   }
+  var code = fetched.code;
+  var bodyText = fetched.bodyText;
 
   if (code !== 200) {
-    var retryNote = (code === 503 || code === 429) ? ' (여러 번 재시도했지만 계속 실패했습니다. 잠시 후 다시 시도해주세요.)' : '';
-    return jsonOutput_({ status: 'error', message: 'Gemini API 오류(' + code + '): ' + bodyText.slice(0, 300) + retryNote });
+    return jsonOutput_({ status: 'error', message: 'Gemini API 오류(' + code + '): ' + bodyText.slice(0, 300) + busyNote_(code) });
   }
 
   var parsed;
